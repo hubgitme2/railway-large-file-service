@@ -1,9 +1,20 @@
-FROM aiogram/telegram-bot-api:latest AS tgapi
+FROM debian:bookworm-slim AS tgapi-build
 
-FROM node:20-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git make cmake g++ zlib1g-dev libssl-dev gperf php-cli ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 
-# باینری telegram-bot-api رو از ایمیج قبلی کپی می‌کنیم (build از سورس خیلی کند و سنگینه)
-COPY --from=tgapi /usr/local/bin/telegram-bot-api /usr/local/bin/telegram-bot-api
+WORKDIR /src
+RUN git clone --depth 1 --recursive https://github.com/tdlib/telegram-bot-api.git .
+
+RUN mkdir build && cd build \
+    && cmake -DCMAKE_BUILD_TYPE=Release .. \
+    && cmake --build . --target install -- -j"$(nproc)"
+
+# ── مرحله‌ی نهایی: همون توزیع (Debian bookworm) که مرحله‌ی بیلد بود، تا کتابخونه‌ها ۱۰۰٪ سازگار باشن ──
+FROM node:20-bookworm-slim
+
+COPY --from=tgapi-build /usr/local/bin/telegram-bot-api /usr/local/bin/telegram-bot-api
 
 WORKDIR /app
 COPY package.json ./
@@ -12,7 +23,6 @@ COPY server.js ./
 COPY entrypoint.sh ./
 RUN chmod +x entrypoint.sh
 
-# دیتای دانلودشده‌ی سرور محلی تلگرام اینجا ذخیره می‌شه
 RUN mkdir -p /data/telegram-bot-api
 
 ENV TELEGRAM_LOCAL_PORT=8081
